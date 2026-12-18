@@ -1,13 +1,30 @@
 package onceprobe
 
+import (
+	"fmt"
+)
+
 type Effect struct {
 	Name  string
 	Want  int64
 	Count func() int64
 }
 
-func CheckEffect(effect Effect, before int64) bool {
+type EffectError struct {
+	Effect string
+	Got    int64
+	Want   int64
+}
+
+func (e *EffectError) Error() string {
+	return fmt.Sprintf("effect %s: got delta %d, want %d", e.Effect, e.Got, e.Want)
+}
+
+func CheckEffect(effect Effect, before int64) error {
 	after := effect.Count()
 	diff := after - before
-	return diff == effect.Want
+	if diff != effect.Want {
+		return &EffectError{Effect: effect.Name, Got: diff, Want: effect.Want}
+	}
+	return nil
 }

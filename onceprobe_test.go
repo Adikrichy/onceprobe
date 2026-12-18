@@ -1,6 +1,9 @@
 package onceprobe
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func TestCheckEffect(t *testing.T) {
 	orders := 100
@@ -14,9 +17,8 @@ func TestCheckEffect(t *testing.T) {
 
 	before := effect.Count()
 	orders++
-	result := CheckEffect(effect, before)
-	if !result {
-		t.Error("Expected effect check to pass")
+	if err := CheckEffect(effect, before); err != nil {
+		t.Errorf("unexpected error: %v", err)
 	}
 }
 
@@ -32,9 +34,15 @@ func TestCheckEffectDuplicate(t *testing.T) {
 
 	before := effect.Count()
 	orders += 2
-	result := CheckEffect(effect, before)
-	if result {
-		t.Error("Expected CheckEffect to reject duplicate effects")
+
+	err := CheckEffect(effect, before)
+	var ee *EffectError
+	if !errors.As(err, &ee) {
+		t.Fatalf("want EffectError, got %v", err)
+	}
+
+	if ee.Got != 2 || ee.Want != 1 {
+		t.Errorf("unexpected: %+v", ee)
 	}
 
 }
