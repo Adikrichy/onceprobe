@@ -3,6 +3,8 @@ package onceprobe
 import (
 	"context"
 	"fmt"
+	"errors"
+	"sync"
 )
 
 type Effect struct {
@@ -18,8 +20,9 @@ type EffectError struct {
 }
 
 type Case struct {
-	Attempt func(ctx context.Context, retry bool) error
-	Effects []Effect
+	Attempt  func(ctx context.Context, retry bool) error
+	Effects  []Effect
+	Parallel int64
 }
 
 func (e *EffectError) Error() string {
@@ -41,8 +44,29 @@ func Check(ctx context.Context, c Case) error {
 		before[i] = e.Count()
 	}
 
-	if err := c.Attempt(ctx, false); err != nil {
-		return fmt.Errorf("attempt failed: %w", err)
+	n := c.Parallel
+	if n <= 0 {
+		n = 1
+	}
+
+	errs := make([]error, n)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+
+	for i := int64(0); i < n; i++ {
+		wg.Add(1)
+		go func(i int64) {
+			defer wg.Done()
+			<-start
+			errs[i] = c.Attempt(ctx, false)
+		}(i)
+	}
+
+	close(start)
+	wg.Wait()
+
+	if err := errors.Join(errs...); err != nil {
+		return fmt.Errorf("parallel attempts failed: %w", err)
 	}
 
 	for i, e := range c.Effects {

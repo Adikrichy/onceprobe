@@ -3,6 +3,7 @@ package onceprobe
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"testing"
 )
 
@@ -98,5 +99,35 @@ func TestCheck_Success(t *testing.T) {
 
 	if err := Check(context.Background(), c); err != nil {
 		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+func TestCheck_Parallel_DetectsDuplicate(t *testing.T) {
+	var orders atomic.Int64
+	c := Case{
+		Parallel: 10,
+		Attempt: func(ctx context.Context, retry bool) error {
+			orders.Add(1)
+			return nil
+		},
+		Effects: []Effect{
+			{
+				Name: "orders",
+				Want: 1,
+				Count: func() int64 {
+					return orders.Load()
+				},
+			},
+		},
+	}
+
+	err := Check(context.Background(), c)
+	var ee *EffectError
+	if !errors.As(err, &ee) {
+		t.Fatalf("want EffectError, got %v", err)
+	}
+
+	if ee.Got != 10 {
+		t.Errorf("unexpected: %+v", ee)
 	}
 }
