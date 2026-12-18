@@ -1,6 +1,7 @@
 package onceprobe
 
 import (
+	"context"
 	"errors"
 	"testing"
 )
@@ -45,4 +46,57 @@ func TestCheckEffectDuplicate(t *testing.T) {
 		t.Errorf("unexpected: %+v", ee)
 	}
 
+}
+
+func TestCheck_DetectsDuplicate(t *testing.T) {
+	orders := 0
+	c := Case{
+		Attempt: func(ctx context.Context, retry bool) error {
+			orders += 2
+			return nil
+		},
+
+		Effects: []Effect{
+			{
+				Name: "orders",
+				Want: 1,
+				Count: func() int64 {
+					return int64(orders)
+				},
+			},
+		},
+	}
+
+	err := Check(context.Background(), c)
+	var ee *EffectError
+	if !errors.As(err, &ee) {
+		t.Fatalf("want EffectError, got %v", err)
+	}
+
+	if ee.Got != 2 || ee.Want != 1 {
+		t.Errorf("unexpected: %+v", ee)
+	}
+}
+
+func TestCheck_Success(t *testing.T) {
+	orders := 0
+	c := Case{
+		Attempt: func(ctx context.Context, retry bool) error {
+			orders++
+			return nil
+		},
+		Effects: []Effect{
+			{
+				Name: "orders",
+				Want: 1,
+				Count: func() int64 {
+					return int64(orders)
+				},
+			},
+		},
+	}
+
+	if err := Check(context.Background(), c); err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
 }
