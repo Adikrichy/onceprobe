@@ -131,3 +131,33 @@ func TestCheck_Parallel_DetectsDuplicate(t *testing.T) {
 		t.Errorf("unexpected: %+v", ee)
 	}
 }
+
+func TestCheck_Retry_DetectsDuplicate(t *testing.T) {
+	var orders atomic.Int64
+	c := Case{
+		Retries:  2,
+		Parallel: 1,
+		Attempt: func(ctx context.Context, retry bool) error {
+			orders.Add(1)
+			return nil
+		},
+		Effects: []Effect{
+			{
+				Name: "orders",
+				Want: 1,
+				Count: func() int64 {
+					return orders.Load()
+				},
+			},
+		},
+	}
+	err := Check(context.Background(), c)
+	var ee *EffectError
+	if !errors.As(err, &ee) {
+		t.Fatalf("Want effect Eror %v", err)
+	}
+
+	if ee.Got != 3 {
+		t.Errorf("got %d, want 3", ee.Got)
+	}
+}

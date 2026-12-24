@@ -2,8 +2,8 @@ package onceprobe
 
 import (
 	"context"
-	"fmt"
 	"errors"
+	"fmt"
 	"sync"
 )
 
@@ -23,6 +23,7 @@ type Case struct {
 	Attempt  func(ctx context.Context, retry bool) error
 	Effects  []Effect
 	Parallel int64
+	Retries  int64
 }
 
 func (e *EffectError) Error() string {
@@ -67,6 +68,12 @@ func Check(ctx context.Context, c Case) error {
 
 	if err := errors.Join(errs...); err != nil {
 		return fmt.Errorf("parallel attempts failed: %w", err)
+	}
+
+	for i := int64(0); i < c.Retries; i++ {
+		if err := c.Attempt(ctx, true); err != nil {
+			return fmt.Errorf("retry %d failed: %w", i+1, err)
+		}
 	}
 
 	for i, e := range c.Effects {
