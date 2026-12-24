@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 )
 
 type Effect struct {
 	Name  string
 	Want  int64
 	Count func() int64
+	Wait  time.Duration
 }
 
 type EffectError struct {
@@ -77,9 +79,34 @@ func Check(ctx context.Context, c Case) error {
 	}
 
 	for i, e := range c.Effects {
-		if err := CheckEffect(e, before[i]); err != nil {
+		if err := waitEffect(ctx, e, before[i]); err != nil {
 			return fmt.Errorf("effect failed: %w", err)
 		}
 	}
 	return nil
+}
+
+func waitEffect(ctx context.Context, e Effect, before int64) error {
+	deadline := time.Now().Add(e.Wait)
+	for {
+		diff := e.Count() - before
+		if diff > e.Want {
+			return &EffectError{Effect: e.Name, Got: diff, Want: e.Want}
+		}
+
+		if diff == e.Want {
+			return nil
+		}
+
+		if time.Now().After(deadline) {
+			return &EffectError{Effect: e.Name, Got: diff, Want: e.Want}
+		}
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
 }

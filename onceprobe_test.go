@@ -3,8 +3,10 @@ package onceprobe
 import (
 	"context"
 	"errors"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestCheckEffect(t *testing.T) {
@@ -159,5 +161,82 @@ func TestCheck_Retry_DetectsDuplicate(t *testing.T) {
 
 	if ee.Got != 3 {
 		t.Errorf("got %d, want 3", ee.Got)
+	}
+}
+
+func TestCheck_Retry_Success(t *testing.T) {
+	var orders atomic.Int64
+	var once sync.Once
+
+	c := Case{
+		Parallel: 1,
+		Retries:  2,
+		Attempt: func(ctx context.Context, retry bool) error {
+			once.Do(func() { orders.Add(1) })
+			return nil
+		},
+
+		Effects: []Effect{
+			{
+				Name:  "orders",
+				Want:  1,
+				Count: func() int64 { return orders.Load() },
+			},
+		},
+	}
+
+	if err := Check(context.Background(), c); err != nil {
+		t.Errorf("unexpected error %v", err)
+	}
+}
+
+func TestCheck_AsyncEffect_WithWait(t *testing.T) {
+	var events atomic.Int64
+	c := Case{
+		Attempt: func(ctx context.Context, retry bool) error {
+			time.AfterFunc(50*time.Millisecond, func() { events.Add(1) })
+			return nil
+		},
+
+		Effects: []Effect{
+			{
+				Name:  "outbox",
+				Want:  1,
+				Wait:  500 * time.Millisecond,
+				Count: func() int64 { return events.Load() },
+			},
+		},
+	}
+
+	if err := Check(context.Background(), c); err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+func TestCheck_AsyncEffect_NoWait(t *testing.T) {
+	var events atomic.Int64
+	c := Case{
+		Attempt: func(ctx context.Context, retry bool) error {
+			time.AfterFunc(50*time.Millisecond, func() { events.Add(1) })
+			return nil
+		},
+
+		Effects: []Effect{
+			{
+				Name:  "outbox",
+				Want:  1,
+				Count: func() int64 { return events.Load() },
+			},
+		},
+	}
+
+	err := Check(context.Background(), c)
+	var ee *EffectError
+	if !errors.As(err, &ee) {
+		t.Fatalf("unexpected %v", err)
+	}
+
+	if ee.Got != 0 || ee.Want != 1 {
+		t.Errorf("unexpected %v", ee)
 	}
 }
