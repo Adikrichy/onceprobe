@@ -9,10 +9,11 @@ import (
 )
 
 type Effect struct {
-	Name  string
-	Want  int64
-	Count func() int64
-	Wait  time.Duration
+	Name   string
+	Want   int64
+	Count  func() int64
+	Wait   time.Duration
+	Settle time.Duration
 }
 
 type EffectError struct {
@@ -95,7 +96,7 @@ func waitEffect(ctx context.Context, e Effect, before int64) error {
 		}
 
 		if diff == e.Want {
-			return nil
+			return settleEffect(ctx, e, before)
 		}
 
 		if time.Now().After(deadline) {
@@ -109,4 +110,25 @@ func waitEffect(ctx context.Context, e Effect, before int64) error {
 		case <-time.After(10 * time.Millisecond):
 		}
 	}
+}
+
+func settleEffect(ctx context.Context, e Effect, before int64) error {
+	if e.Settle <= 0 {
+		return nil
+	}
+	deadline := time.Now().Add(e.Settle)
+	for time.Now().Before(deadline) {
+		diff := e.Count() - before
+		if diff != e.Want {
+			return &EffectError{Effect: e.Name, Got: diff, Want: e.Want}
+		}
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	return nil
 }

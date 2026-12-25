@@ -240,3 +240,33 @@ func TestCheck_AsyncEffect_NoWait(t *testing.T) {
 		t.Errorf("unexpected %v", ee)
 	}
 }
+
+func TestCheck_Settle_DetectsLateDuplicate(t *testing.T) {
+	var events atomic.Int64
+	c := Case{
+		Attempt: func(ctx context.Context, retry bool) error {
+			time.AfterFunc(20*time.Millisecond, func() { events.Add(1) })
+			time.AfterFunc(100*time.Millisecond, func() { events.Add(1) })
+			return nil
+		},
+
+		Effects: []Effect{
+			{
+				Name:   "outbox",
+				Want:   1,
+				Wait:   500 * time.Millisecond,
+				Settle: 300 * time.Millisecond,
+				Count:  func() int64 { return events.Load() },
+			},
+		},
+	}
+	err := Check(context.Background(), c)
+	var ee *EffectError
+	if !errors.As(err, &ee) {
+		t.Fatalf("unexpected error %v", err)
+	}
+
+	if ee.Got != 2 || ee.Want != 1 {
+		t.Errorf("Unexpected error %v", ee)
+	}
+}
