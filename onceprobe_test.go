@@ -270,3 +270,28 @@ func TestCheck_Settle_DetectsLateDuplicate(t *testing.T) {
 		t.Errorf("Unexpected error %v", ee)
 	}
 }
+
+func TestCheck_Settle_Success(t *testing.T) {
+	var events atomic.Int64
+	c := Case{
+		Attempt: func(ctx context.Context, retry bool) error {
+			time.AfterFunc(20*time.Millisecond, func() { events.Add(1) })
+			return nil
+		},
+
+		Effects: []Effect{
+			{
+				Name:   "outbox",
+				Want:   1,
+				Wait:   500 * time.Millisecond,
+				Settle: 100 * time.Millisecond,
+				Count:  func() int64 { return events.Load() },
+			},
+		},
+	}
+
+	if err := Check(context.Background(), c); err != nil {
+		t.Errorf("unexpected error: %v", err)
+	}
+
+}

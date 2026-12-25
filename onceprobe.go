@@ -79,11 +79,17 @@ func Check(ctx context.Context, c Case) error {
 		}
 	}
 
+	var effectErrs []error
 	for i, e := range c.Effects {
 		if err := waitEffect(ctx, e, before[i]); err != nil {
-			return fmt.Errorf("effect failed: %w", err)
+			effectErrs = append(effectErrs, err)
 		}
 	}
+
+	if len(effectErrs) > 0 {
+		return fmt.Errorf("effect failed: %w", errors.Join(effectErrs...))
+	}
+
 	return nil
 }
 
