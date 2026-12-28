@@ -3,6 +3,7 @@ package onceprobe
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -294,4 +295,42 @@ func TestCheck_Settle_Success(t *testing.T) {
 		t.Errorf("unexpected error: %v", err)
 	}
 
+}
+
+func TestCheck_Two_Break_Attempts(t *testing.T) {
+	var events, outbox atomic.Int64
+	c := Case{
+		Attempt: func(ctx context.Context, retry bool) error {
+			events.Add(2)
+			outbox.Add(2)
+			return nil
+		},
+
+		Effects: []Effect{
+			{
+				Name:  "outbox",
+				Want:  1,
+				Count: func() int64 { return outbox.Load() },
+			},
+
+			{
+				Name:  "events",
+				Want:  1,
+				Count: func() int64 { return events.Load() },
+			},
+		},
+	}
+
+	err := Check(context.Background(), c)
+	if err == nil {
+		t.Fatalf("expected error, got nil")
+	}
+
+	if !strings.Contains(err.Error(), "effect outbox: got delta 2, want 1") {
+		t.Errorf("outbox missing from error: %v", err)
+	}
+
+	if !strings.Contains(err.Error(), "effect events: got delta 2, want 1") {
+		t.Errorf("events missing from error: %v", err)
+	}
 }
