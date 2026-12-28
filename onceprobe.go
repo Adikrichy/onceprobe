@@ -11,7 +11,7 @@ import (
 type Effect struct {
 	Name   string
 	Want   int64
-	Count  func() int64
+	Count  func(ctx context.Context) (int64, error)
 	Wait   time.Duration
 	Settle time.Duration
 }
@@ -33,9 +33,12 @@ func (e *EffectError) Error() string {
 	return fmt.Sprintf("effect %s: got delta %d, want %d", e.Effect, e.Got, e.Want)
 }
 
-func CheckEffect(effect Effect, before int64) error {
-	after := effect.Count()
-	diff := after - before
+func CheckEffect(ctx context.Context, effect Effect, before int64) error {
+	count, err := effect.Count(ctx)
+	if err != nil {
+		return fmt.Errorf("count effect %s: %w", effect.Name, err)
+	}
+	diff := count - before
 	if diff != effect.Want {
 		return &EffectError{Effect: effect.Name, Got: diff, Want: effect.Want}
 	}
@@ -45,7 +48,11 @@ func CheckEffect(effect Effect, before int64) error {
 func Check(ctx context.Context, c Case) error {
 	before := make([]int64, len(c.Effects))
 	for i, e := range c.Effects {
-		before[i] = e.Count()
+		count, err := e.Count(ctx)
+		if err != nil {
+			return fmt.Errorf("count effect %s: %w", e.Name, err)
+		}
+		before[i] = count
 	}
 
 	n := c.Parallel
@@ -85,18 +92,20 @@ func Check(ctx context.Context, c Case) error {
 			effectErrs = append(effectErrs, err)
 		}
 	}
-
 	if len(effectErrs) > 0 {
 		return fmt.Errorf("effect failed: %w", errors.Join(effectErrs...))
 	}
-
 	return nil
 }
 
 func waitEffect(ctx context.Context, e Effect, before int64) error {
 	deadline := time.Now().Add(e.Wait)
 	for {
-		diff := e.Count() - before
+		count, err := e.Count(ctx)
+		if err != nil {
+			return fmt.Errorf("count effect %s: %w", e.Name, err)
+		}
+		diff := count - before
 		if diff > e.Want {
 			return &EffectError{Effect: e.Name, Got: diff, Want: e.Want}
 		}
@@ -122,9 +131,14 @@ func settleEffect(ctx context.Context, e Effect, before int64) error {
 	if e.Settle <= 0 {
 		return nil
 	}
+
 	deadline := time.Now().Add(e.Settle)
 	for time.Now().Before(deadline) {
-		diff := e.Count() - before
+		count, err := e.Count(ctx)
+		if err != nil {
+			return fmt.Errorf("count effect %s: %w", e.Name, err)
+		}
+		diff := count - before
 		if diff != e.Want {
 			return &EffectError{Effect: e.Name, Got: diff, Want: e.Want}
 		}

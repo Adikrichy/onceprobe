@@ -15,14 +15,17 @@ func TestCheckEffect(t *testing.T) {
 	effect := Effect{
 		Name: "orders",
 		Want: 1,
-		Count: func() int64 {
-			return int64(orders)
+		Count: func(ctx context.Context) (int64, error) {
+			return int64(orders), nil
 		},
 	}
 
-	before := effect.Count()
+	before, err := effect.Count(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	orders++
-	if err := CheckEffect(effect, before); err != nil {
+	if err := CheckEffect(context.Background(), effect, before); err != nil {
 		t.Errorf("unexpected error: %v", err)
 	}
 }
@@ -32,15 +35,18 @@ func TestCheckEffectDuplicate(t *testing.T) {
 	effect := Effect{
 		Name: "orders",
 		Want: 1,
-		Count: func() int64 {
-			return int64(orders)
+		Count: func(ctx context.Context) (int64, error) {
+			return int64(orders), nil
 		},
 	}
 
-	before := effect.Count()
+	before, err := effect.Count(context.Background())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
 	orders += 2
 
-	err := CheckEffect(effect, before)
+	err = CheckEffect(context.Background(), effect, before)
 	var ee *EffectError
 	if !errors.As(err, &ee) {
 		t.Fatalf("want EffectError, got %v", err)
@@ -64,8 +70,8 @@ func TestCheck_DetectsDuplicate(t *testing.T) {
 			{
 				Name: "orders",
 				Want: 1,
-				Count: func() int64 {
-					return int64(orders)
+				Count: func(ctx context.Context) (int64, error) {
+					return int64(orders), nil
 				},
 			},
 		},
@@ -93,8 +99,8 @@ func TestCheck_Success(t *testing.T) {
 			{
 				Name: "orders",
 				Want: 1,
-				Count: func() int64 {
-					return int64(orders)
+				Count: func(ctx context.Context) (int64, error) {
+					return int64(orders), nil
 				},
 			},
 		},
@@ -117,8 +123,8 @@ func TestCheck_Parallel_DetectsDuplicate(t *testing.T) {
 			{
 				Name: "orders",
 				Want: 1,
-				Count: func() int64 {
-					return orders.Load()
+				Count: func(ctx context.Context) (int64, error) {
+					return orders.Load(), nil
 				},
 			},
 		},
@@ -148,8 +154,8 @@ func TestCheck_Retry_DetectsDuplicate(t *testing.T) {
 			{
 				Name: "orders",
 				Want: 1,
-				Count: func() int64 {
-					return orders.Load()
+				Count: func(ctx context.Context) (int64, error) {
+					return orders.Load(), nil
 				},
 			},
 		},
@@ -181,7 +187,7 @@ func TestCheck_Retry_Success(t *testing.T) {
 			{
 				Name:  "orders",
 				Want:  1,
-				Count: func() int64 { return orders.Load() },
+				Count: func(ctx context.Context) (int64, error) { return orders.Load(), nil },
 			},
 		},
 	}
@@ -204,7 +210,7 @@ func TestCheck_AsyncEffect_WithWait(t *testing.T) {
 				Name:  "outbox",
 				Want:  1,
 				Wait:  500 * time.Millisecond,
-				Count: func() int64 { return events.Load() },
+				Count: func(ctx context.Context) (int64, error) { return events.Load(), nil },
 			},
 		},
 	}
@@ -226,7 +232,7 @@ func TestCheck_AsyncEffect_NoWait(t *testing.T) {
 			{
 				Name:  "outbox",
 				Want:  1,
-				Count: func() int64 { return events.Load() },
+				Count: func(ctx context.Context) (int64, error) { return events.Load(), nil },
 			},
 		},
 	}
@@ -257,7 +263,7 @@ func TestCheck_Settle_DetectsLateDuplicate(t *testing.T) {
 				Want:   1,
 				Wait:   500 * time.Millisecond,
 				Settle: 300 * time.Millisecond,
-				Count:  func() int64 { return events.Load() },
+				Count:  func(ctx context.Context) (int64, error) { return events.Load(), nil },
 			},
 		},
 	}
@@ -286,7 +292,7 @@ func TestCheck_Settle_Success(t *testing.T) {
 				Want:   1,
 				Wait:   500 * time.Millisecond,
 				Settle: 100 * time.Millisecond,
-				Count:  func() int64 { return events.Load() },
+				Count:  func(ctx context.Context) (int64, error) { return events.Load(), nil },
 			},
 		},
 	}
@@ -310,13 +316,13 @@ func TestCheck_Two_Break_Attempts(t *testing.T) {
 			{
 				Name:  "outbox",
 				Want:  1,
-				Count: func() int64 { return outbox.Load() },
+				Count: func(ctx context.Context) (int64, error) { return outbox.Load(), nil },
 			},
 
 			{
 				Name:  "events",
 				Want:  1,
-				Count: func() int64 { return events.Load() },
+				Count: func(ctx context.Context) (int64, error) { return events.Load(), nil },
 			},
 		},
 	}
