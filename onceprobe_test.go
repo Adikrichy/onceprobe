@@ -340,3 +340,28 @@ func TestCheck_Two_Break_Attempts(t *testing.T) {
 		t.Errorf("events missing from error: %v", err)
 	}
 }
+
+func TestCheck_CountError(t *testing.T) {
+	errDB := errors.New("db is down")
+	c := Case{
+		Attempt: func(ctx context.Context, retry bool) error {
+			return nil
+		},
+
+		Effects: []Effect{
+			{
+				Name: "outbox",
+				Want: 1,
+				Count: func(ctx context.Context) (int64, error) {
+					return 0, errDB
+				},
+			},
+		},
+	}
+
+	err := Check(context.Background(), c)
+	if !errors.Is(err, errDB) {
+		t.Errorf("expected error %v, got %v", errDB, err)
+	}
+
+}
