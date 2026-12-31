@@ -23,10 +23,19 @@ type EffectError struct {
 }
 
 type Case struct {
-	Attempt  func(ctx context.Context, retry bool) error
-	Effects  []Effect
-	Parallel int64
-	Retries  int64
+	Attempt    func(ctx context.Context, retry bool) error
+	Effects    []Effect
+	Parallel   int64
+	Retries    int64
+	AllowError func(err error) bool
+}
+
+func runAttempt(ctx context.Context, c Case, retry bool) error {
+	err := c.Attempt(ctx, retry)
+	if err != nil && c.AllowError != nil && c.AllowError(err) {
+		return nil
+	}
+	return err
 }
 
 func (e *EffectError) Error() string {
@@ -69,7 +78,7 @@ func Check(ctx context.Context, c Case) error {
 		go func(i int64) {
 			defer wg.Done()
 			<-start
-			errs[i] = c.Attempt(ctx, false)
+			errs[i] = runAttempt(ctx, c, false)
 		}(i)
 	}
 
@@ -81,7 +90,7 @@ func Check(ctx context.Context, c Case) error {
 	}
 
 	for i := int64(0); i < c.Retries; i++ {
-		if err := c.Attempt(ctx, true); err != nil {
+		if err := runAttempt(ctx, c, true); err != nil {
 			return fmt.Errorf("retry %d failed: %w", i+1, err)
 		}
 	}
